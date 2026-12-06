@@ -59,6 +59,20 @@ Un **clic droit**, ou le bouton **⋯** d’un jour, ouvre les actions : ajouter
 
 Une annulation de groupe affiche les dates et le nombre de créneaux concernés avant validation. Le motif et les autres semaines sont conservés. Les occurrences d’habitudes annulées sont rétablissables dans les personnalisations du groupe ; une séance d’objectif annulée reste dans son menu **Séances**, avec **Rétablir**. Les compteurs actifs excluent les séances annulées. Le rétablissement vérifie que la séance entre toujours dans la période de travail de l’objectif.
 
+## Panneaux et placement rapide
+
+Les panneaux Calendrier et Objectifs se ferment et se rouvrent avec leurs boutons. Étire les bords ou les coins pour ajuster leur taille ; au clavier, utilise les flèches lorsque la poignée est sélectionnée. Le curseur de largeur reste disponible. Sur téléphone, les panneaux se placent l’un sous l’autre.
+
+Les îlots d’objectifs montrent d’abord le titre et la progression. Avec une souris, ils se déplient au survol ; au clavier, ils se déplient quand un de leurs boutons reçoit le focus. Sur écran tactile, les actions restent visibles. Glisser une nouvelle séance vers le calendrier la place directement avec sa durée habituelle, puis un clic sur la séance ouvre ses détails. En vue Mois, l’heure par défaut est 09 h ; en vue Jour ou Semaine, la position du dépôt détermine l’heure. Le bouton Planifier garde le formulaire pour choisir les réglages avant la création.
+
+## Approfondir un objectif
+
+Clique sur le **titre** d’un objectif ou sur **Détails** pour ouvrir sa fiche. Tu peux y écrire une description et des notes, puis ajouter des ressources avec un nom et une adresse : vidéos, articles, cours ou documents accessibles par lien. **Ouvrir le lien** ouvre la ressource dans un nouvel onglet ; la fiche n’intègre pas de lecteur vidéo et n’envoie pas automatiquement de requête vers ces ressources.
+
+Le bouton **Enregistrer** conserve les notes et les liens avec l’objectif. Sans compte, ils restent dans ce navigateur ; avec un compte, ils suivent la synchronisation existante et sont aussi présents dans les exports JSON. L’état global du compte indique si une synchronisation reste en attente. Une fermeture avec des modifications propose de les enregistrer, de les abandonner ou de continuer à écrire. Une déconnexion ferme la fiche ; enregistre tes notes avant de changer de compte.
+
+Les anciennes sauvegardes restent compatibles. Chaque fiche accepte 20 000 caractères de notes et 50 ressources. Les liens doivent être des adresses complètes HTTP ou HTTPS, sans identifiant ou mot de passe. Le crayon de l’îlot sert toujours à modifier les réglages de l’objectif ; les détails ne changent pas sa progression par séances.
+
 ## Historique et bilans
 
 Cocher un objectif terminé l'ajoute à l'onglet **Historique** et libère son éventuelle place parmi les trois priorités. Une fenêtre propose un bilan, que tu peux renseigner maintenant ou plus tard :

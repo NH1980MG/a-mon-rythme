@@ -7,7 +7,7 @@ function boot(initial,broken=false){
  const storage={getItem:k=>{if(broken)throw Error('blocked');return stored.get(k)||null},setItem:(k,v)=>{if(broken)throw Error('blocked');stored.set(k,v)}};
  const document={body:node('body'),documentElement:node('html'),activeElement:null,controls:[],querySelector:node,querySelectorAll:q=>q==='[data-action]'?document.controls:[],getElementById:id=>node('#'+id),addEventListener:(type,fn)=>listeners[type]=fn,createElement:()=>({click(){downloads.push({href:this.href,name:this.download})}})};
  class FormData{constructor(f){this.fields=f.fields}get(k){const v=this.fields[k];return Array.isArray(v)?v[0]:v??null}getAll(k){const v=this.fields[k];return v===undefined?[]:Array.isArray(v)?v:[v]}}
- const context={document,window:{localStorage:storage},crypto:{randomUUID:()=>require('node:crypto').randomUUID()},matchMedia:()=>({matches:false}),setTimeout:()=>0,clearTimeout(){},confirm:()=>true,FormData,Blob,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},console};
+ const context={document,window:{localStorage:storage},crypto:{randomUUID:()=>require('node:crypto').randomUUID()},matchMedia:()=>({matches:false}),setTimeout:()=>0,clearTimeout(){},confirm:()=>true,FormData,Blob,URL:class extends URL{static createObjectURL(){return 'blob:test'}static revokeObjectURL(){}},console};
  vm.createContext(context);for(const [,s] of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))vm.runInContext(s,context);
  function click(action,dataset={},extra={}){const button={dataset:{action,...dataset},...extra};listeners.click({preventDefault(){},target:{closest:q=>q==='[data-action]'?button:null}})}
  function submit(kind,fields,dataset={}){listeners.submit({preventDefault(){},target:{id:'edit-form',dataset:{kind,id:'',...dataset},fields}})}
@@ -30,8 +30,9 @@ test('planifie un modèle glissé puis déplace sa séance sans toucher au modè
  const transfer={setData(){}};
  app.listeners.dragstart({target:{closest:()=>({dataset:{drag:'template',goal:goalId,id:templateId}})},dataTransfer:transfer});
  app.listeners.drop({preventDefault(){},target:{closest:()=>({dataset:{date:'2026-10-15'},classList:{remove(){}}})}});
- assert.equal(app.node('#modal').open,true);assert.match(app.node('#modal').innerHTML,/2026-10-15/);
- app.submit('session',{goalId,title:'Lire',date:'2026-10-15',time:'09:30',duration:'20'});
+ assert.equal(app.node('#modal').open,false);assert.equal(app.data().sessions.length,1);assert.equal(app.data().sessions[0].duration,20);
+ app.click('edit-session',{id:app.data().sessions[0].id});assert.equal(app.node('#modal').open,true);assert.match(app.node('#modal').innerHTML,/2026-10-15/);
+ app.submit('session',{goalId,title:'Lire',date:'2026-10-15',time:'09:30',duration:'20'},{id:app.data().sessions[0].id});
  const sessionId=app.data().sessions[0].id;
  app.listeners.dragstart({target:{closest:()=>({dataset:{drag:'session',id:sessionId}})},dataTransfer:transfer});
  app.listeners.drop({preventDefault(){},target:{closest:()=>({dataset:{date:'2026-10-18'},classList:{remove(){}}})}});
@@ -166,4 +167,58 @@ test('la progression ignore les séances annulées et reste indépendante du bil
  app.submit('session',{goalId:id,title:'Annulée',date:'2026-10-21',time:'09:00',duration:'30'});
  const data=app.data();data.sessions[1].cancelled=true;const next=boot(data);
  assert.match(next.view(),/100 %/);assert.equal(next.data().goals[0].done,false);
+});
+
+function detailsInput(app,field,value,resourceId){app.listeners.input({target:{dataset:{detailsField:field,resourceId},value}});}
+test('la fiche sauvegarde notes et ressources séparées par objectif sans modifier les séances',()=>{
+ const app=boot();app.submit('goal',{title:'Japonais'});const id=app.data().goals[0].id;app.submit('goal',{title:'Lecture'});const other=app.data().goals[1].id;
+ app.click('goal-details',{id});assert.equal(app.node('#goal-details-drawer').hidden,false);
+ detailsInput(app,'notes','Une ligne\nPuis une autre');app.click('details-add-resource');const resource=app.node('#goal-details-drawer').innerHTML.match(/data-resource-id="([^"]+)"/)[1];
+ detailsInput(app,'title','Vidéo débutant',resource);detailsInput(app,'url','https://example.org/watch?v=1&x=2',resource);app.click('details-save');
+ assert.equal(app.data().goals[0].details.notes,'Une ligne\nPuis une autre');assert.equal(app.data().goals[0].details.resources[0].title,'Vidéo débutant');assert.equal(app.data().sessions.length,0);assert.equal(app.data().goals[0].done,false);
+ app.click('goal-details',{id:other});assert.doesNotMatch(app.node('#goal-details-drawer').innerHTML,/Une ligne/);app.click('close-goal-details');
+ const restored=boot(app.data());restored.click('goal-details',{id});assert.match(restored.node('#goal-details-drawer').innerHTML,/Une ligne/);assert.match(restored.node('#goal-details-drawer').innerHTML,/target="_blank" rel="noopener noreferrer"/);
+ restored.click('edit-goal',{id});assert.match(restored.node('#modal').innerHTML,/Modifier l’objectif/);
+});
+test('fermer ou changer de fiche protège un brouillon jusqu’au choix explicite',()=>{
+ const app=boot();app.submit('goal',{title:'A'});app.submit('goal',{title:'B'});const [a,b]=app.data().goals;
+ app.click('goal-details',{id:a.id});detailsInput(app,'notes','À garder');app.click('goal-details',{id:b.id});assert.match(app.node('#modal').innerHTML,/Continuer à écrire/);assert.equal(app.data().goals[0].details,undefined);
+ app.click('details-continue');assert.equal(app.node('#modal').open,false);app.click('details-save');assert.equal(app.data().goals[0].details.notes,'À garder');
+ detailsInput(app,'notes','Abandonné');app.click('close-goal-details');app.click('details-discard');assert.equal(app.node('#goal-details-drawer').hidden,true);assert.equal(app.data().goals[0].details.notes,'À garder');
+ app.click('goal-details',{id:a.id});detailsInput(app,'notes','Avant B');app.click('goal-details',{id:b.id});app.click('details-save-close');assert.equal(app.data().goals[0].details.notes,'Avant B');assert.match(app.node('#goal-details-drawer').innerHTML,/>B</);
+});
+test('la fiche refuse les adresses dangereuses sans perdre la saisie et échappe le texte',()=>{
+ const app=boot();app.submit('goal',{title:'Notes'});const id=app.data().goals[0].id;app.click('goal-details',{id});detailsInput(app,'notes','<script>secret</script>');app.click('details-add-resource');const rid=app.node('#goal-details-drawer').innerHTML.match(/data-resource-id="([^"]+)"/)[1];detailsInput(app,'title','<img title="x">',rid);detailsInput(app,'url','javascript:alert(1)',rid);app.click('details-save');assert.equal(app.data().goals[0].details,undefined);assert.equal(app.node('#goal-details-drawer').hidden,false);assert.match(app.node('#details-error').textContent,/HTTP/);
+ detailsInput(app,'url','https://example.org',rid);app.click('details-save');assert.match(app.node('#goal-details-drawer').innerHTML,/&lt;script&gt;secret&lt;\/script&gt;/);assert.doesNotMatch(app.node('#goal-details-drawer').innerHTML,/<img title=/);app.click('details-remove-resource',{id:rid});app.click('details-save');assert.equal(app.data().goals[0].details.resources.length,0);
+});
+test('les rendus et les imports ne remplacent pas silencieusement le brouillon',async()=>{
+ const app=boot();app.submit('goal',{title:'A'});const id=app.data().goals[0].id;app.click('goal-details',{id});detailsInput(app,'notes','Brouillon');app.click('calendar-view',{mode:'week'});app.click('details-save');assert.equal(app.data().goals[0].details.notes,'Brouillon');detailsInput(app,'notes','Autre brouillon');
+ app.click('sessions',{id});assert.match(app.node('#modal').innerHTML,/Continuer à écrire/);app.click('details-save-close');assert.match(app.node('#session-drawer').innerHTML,/Nouvelle séance/);
+ app.click('goal-details',{id});detailsInput(app,'notes','Non enregistré');app.click('close-goal-details');app.listeners.keydown({key:'Escape',preventDefault(){}});assert.equal(app.node('#goal-details-drawer').hidden,false);
+});
+test('un import supprimant l’objectif conserve sa fiche et permet d’exporter le brouillon',async()=>{
+ const app=boot();app.submit('goal',{title:'A'});const id=app.data().goals[0].id;app.click('goal-details',{id});detailsInput(app,'notes','À récupérer');const replacement=app.data();replacement.goals=[];
+ await app.node('#import-file').change({target:{files:[{size:100,text:async()=>JSON.stringify(replacement)}],value:'x'}});
+ assert.equal(app.data().goals.length,0);assert.equal(app.node('#goal-details-drawer').hidden,false);assert.match(app.node('#details-error').textContent,/n.existe plus/);
+ app.click('details-add-resource');assert.match(app.node('#goal-details-drawer').innerHTML,/À récupérer/);app.click('details-export');assert.match(app.downloads.at(-1).name,/fiche-objectif/);
+});
+
+test('déposer une séance dans la grille horaire la crée directement et respecte la période',()=>{
+ const app=boot();app.submit('goal',{title:'Lecture',defaultDuration:'45',periodStart:'2026-10-01',periodEnd:'2026-10-31'});const id=app.data().goals[0].id;
+ function drop(date,y){app.listeners.dragstart({target:{closest:()=>({dataset:{drag:'new-session',goal:id}})},dataTransfer:{setData(){}}});const col={dataset:{timetableDay:date},getBoundingClientRect:()=>({top:0,height:1440})};app.listeners.drop({preventDefault(){},clientY:y,target:{closest:q=>q==='[data-timetable-day]'?col:null}});}
+ drop('2026-10-20',600);assert.equal(app.node('#modal').open,false);assert.equal(app.data().sessions.length,1);assert.equal(app.data().sessions[0].time,'10:00');assert.equal(app.data().sessions[0].duration,45);
+ drop('2026-11-01',600);assert.equal(app.data().sessions.length,1);drop('2026-10-20',1430);assert.equal(app.data().sessions.length,1);
+});
+test('redimensionner un coin ajuste largeur et hauteur sans modifier les données et peut être annulé',()=>{
+ const app=boot(),before=app.data(),handle={dataset:{panelResize:'calendar',axis:'both'},setPointerCapture(){},releasePointerCapture(){}};
+ const start=()=>app.listeners.pointerdown({pointerId:7,clientX:200,clientY:200,button:0,preventDefault(){},target:{closest:q=>q==='[data-panel-resize]'?handle:null}});
+ start();app.listeners.pointermove({pointerId:7,clientX:250,clientY:260,preventDefault(){}});assert.equal(app.node('#calendar-panel').style.height,'560px');app.listeners.pointerup({pointerId:7});app.click('calendar-view',{mode:'week'});assert.match(app.view(),/--calendar-share:68%/);assert.deepEqual(app.data(),before);
+ start();app.listeners.pointermove({pointerId:7,clientX:100,clientY:300,preventDefault(){}});app.listeners.pointercancel({pointerId:7});assert.equal(app.node('#calendar-panel').style.height,'560px');
+});
+test('les poignées de panneau répondent au clavier sans affecter la planification',()=>{
+ const app=boot(),before=app.data();app.listeners.keydown({key:'ArrowLeft',target:{dataset:{panelResize:'calendar',axis:'width'}},preventDefault(){}});app.click('calendar-view',{mode:'week'});assert.match(app.view(),/--calendar-share:56%/);
+ app.listeners.keydown({key:'ArrowDown',target:{dataset:{panelResize:'goals',axis:'height'}},preventDefault(){}});assert.equal(app.node('#goals-panel').style.height,'520px');assert.deepEqual(app.data(),before);
+});
+test('la fiche affiche les notes exactes y compris leur premier saut de ligne',()=>{
+ const app=boot();app.submit('goal',{title:'Notes'});const data=app.data(),id=data.goals[0].id;data.goals[0].details={notes:'\nPremière ligne\nDeuxième ligne',resources:[]};const restored=boot(data);restored.click('goal-details',{id});assert.equal(restored.node('#details-notes').value,'\nPremière ligne\nDeuxième ligne');
 });

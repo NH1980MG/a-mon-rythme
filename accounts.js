@@ -82,9 +82,9 @@ globalThis.RythmeAccounts = (() => {
   function edit(data){
    if(snapshot.user&&(!loaded||['loading','error','conflict'].includes(snapshot.status)))throw Error('Attends le chargement du compte ou résous le conflit.');
    const next=validate(copy(data));snapshot.data=next;serial++;
-   if(!snapshot.user){guest=copy(next);cache();emit();return;}
+   if(!snapshot.user){guest=copy(next);const saved=cache();emit();return saved;}
    snapshot.guestAvailable=!hasContent(next)&&hasContent(guest);
-   snapshot.pending=true;cache();emit();void flush();
+   snapshot.pending=true;cache();emit();void flush();return true;
   }
   async function retry(){
    if(!snapshot.user||snapshot.status==='conflict')return;

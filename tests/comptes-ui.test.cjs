@@ -20,3 +20,33 @@ test('closing the account dialog is respected by later saves',()=>{const h=boot(
 test('a session bootstrap failure restores editable guest mode',async()=>{const h=boot();h.submit({title:'Local à garder'});h.ctx.window.supabase={createClient:()=>({auth:{onAuthStateChange(){},getSession:async()=>({data:{session:null},error:Error('network')})}})};await h.ctx.RythmeAccountUI.bootstrap(h.bridge,{protocol:'https:',origin:'https://nh1980mg.github.io',pathname:'/a-mon-rythme/',search:'',hash:''},{siteUrl:'https://nh1980mg.github.io/a-mon-rythme/',url:'https://test.invalid',publishableKey:'public'});assert.equal(h.node('#view').inert,false);assert.equal(h.bridge.getData().goals[0].title,'Local à garder');h.submit({title:'Toujours possible'});assert.equal(h.bridge.getData().goals.length,2);});
 test('disabled providers are explained without redirecting to a raw auth error',async()=>{const h=boot();let attempts=0;const client={auth:{signInWithOAuth:async()=>{attempts++;return {error:null}}}};h.ctx.fetch=async()=>({ok:true,json:async()=>({external:{google:false,discord:false}})});h.ctx.RythmeAccountUI.start(client,h.bridge,{protocol:'https:'},{siteUrl:'https://nh1980mg.github.io/a-mon-rythme/',providers:{google:false,discord:false}});await h.ctx.RythmeAccountUI.handle('account-google');assert.equal(attempts,0);assert.match(h.node('#modal').innerHTML,/pas encore activ/);});
 test('switching identity removes the previous calendar context menu',()=>{const h=boot();h.events.click({target:{closest:q=>q==='[data-action]'?{dataset:{action:'calendar-menu',date:'2026-10-17'}}:null}});assert.equal(h.node('#calendar-context-menu').hidden,false);h.bridge.applyAccountSnapshot({user:{id:'A',email:'a@test'},status:'loading',data:h.bridge.makeEmpty(),pending:false,error:'',cacheError:''});assert.equal(h.node('#calendar-context-menu').hidden,true);assert.equal(h.node('#calendar-context-menu').innerHTML,'');});
+const detailsClick=(h,action,id)=>h.events.click({target:{closest:q=>q==='[data-action]'?{dataset:{action,id}}:null}});
+const detailsType=(h,notes)=>h.events.input({target:{dataset:{detailsField:'notes'},value:notes}});
+test('un changement de compte efface la fiche et rend ses anciens boutons inoffensifs',()=>{
+ const h=boot();h.submit({title:'Notes invité'});const guest=h.bridge.getData(),id=guest.goals[0].id;
+ detailsClick(h,'goal-details',id);detailsType(h,'Brouillon secret');detailsClick(h,'close-goal-details');assert.equal(h.node('#modal').open,true);
+ const b=h.bridge.makeEmpty();b.goals=[{...guest.goals[0],title:'Autre compte'}];h.bridge.applyAccountSnapshot({user:{id:'B'},status:'ready',data:b});
+ assert.equal(h.node('#goal-details-drawer').hidden,true);assert.equal(h.node('#goal-details-drawer').innerHTML,'');assert.equal(h.node('#modal').open,false);
+ detailsClick(h,'details-save-close');detailsClick(h,'details-save');assert.equal(h.bridge.getData().goals[0].details,undefined);
+ h.bridge.applyAccountSnapshot({user:null,status:'guest',data:guest});assert.equal(h.node('#goal-details-drawer').hidden,true);
+});
+test('un conflit de compte verrouille les champs sans empêcher de fermer la fiche',()=>{
+ const h=boot();h.submit({title:'A'});const data=h.bridge.getData();h.bridge.applyAccountSnapshot({user:{id:'A'},status:'ready',data});const id=data.goals[0].id;
+ detailsClick(h,'goal-details',id);detailsType(h,'Brouillon');h.bridge.applyAccountSnapshot({user:{id:'A'},status:'conflict',data});assert.equal(h.node('#goal-details-fields').disabled,true);
+ detailsType(h,'Injection tardive');detailsClick(h,'details-save');assert.equal(h.bridge.getData().goals[0].details,undefined);detailsClick(h,'close-goal-details');detailsClick(h,'details-discard');assert.equal(h.node('#goal-details-drawer').hidden,true);
+});
+test('une sauvegarde impossible laisse le brouillon ouvert et peut être réessayée',()=>{
+ const h=boot();h.submit({title:'A'});const id=h.bridge.getData().goals[0].id;detailsClick(h,'goal-details',id);detailsType(h,'Ne pas perdre');
+ h.bridge.setAccountSink(()=>{throw Error('offline quota')});detailsClick(h,'close-goal-details');detailsClick(h,'details-save-close');assert.equal(h.node('#goal-details-drawer').hidden,false);assert.equal(h.node('#modal').open,true);assert.equal(h.bridge.getData().goals[0].details,undefined);assert.match(h.node('#details-confirm-error').textContent,/Sauvegarde indisponible/);
+ h.bridge.setAccountSink(()=>{});detailsClick(h,'details-save-close');assert.equal(h.bridge.getData().goals[0].details.notes,'Ne pas perdre');assert.equal(h.node('#goal-details-drawer').hidden,true);
+});
+test('une modification distante des mêmes détails ne peut pas être écrasée par un vieux brouillon',()=>{
+ const h=boot();h.submit({title:'A'});const data=h.bridge.getData(),id=data.goals[0].id;h.bridge.applyAccountSnapshot({user:{id:'A'},status:'ready',data});detailsClick(h,'goal-details',id);detailsType(h,'Ma version');
+ data.goals[0].details={notes:'Autre appareil',resources:[]};h.bridge.applyAccountSnapshot({user:{id:'A'},status:'ready',data});detailsClick(h,'details-save');assert.equal(h.bridge.getData().goals[0].details.notes,'Autre appareil');assert.match(h.node('#details-error').textContent,/changé ailleurs/);assert.equal(h.node('#goal-details-drawer').hidden,false);
+});
+test('le vrai contrôleur invité refuse une confirmation de fiche lorsque le stockage est plein',()=>{
+ const h=boot();h.submit({title:'A'});const id=h.bridge.getData().goals[0].id;
+ h.ctx.RythmeAccountUI.start({auth:{}},h.bridge,{protocol:'https:'},{siteUrl:'https://nh1980mg.github.io/a-mon-rythme/'});
+ h.storage.setItem=()=>{throw Error('quota')};detailsClick(h,'goal-details',id);detailsType(h,'Ne pas fermer');detailsClick(h,'close-goal-details');detailsClick(h,'details-save-close');
+ assert.equal(h.node('#goal-details-drawer').hidden,false);assert.equal(h.node('#modal').open,true);assert.match(h.node('#details-confirm-error').textContent,/Sauvegarde indisponible/);
+});
